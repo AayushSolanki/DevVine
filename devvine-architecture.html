@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>DevVine — Contextual Memory Architecture</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg: #080c10;
+    --surface: #0d1117;
+    --border: #1e2d3d;
+    --accent: #00e5ff;
+    --accent2: #7c3aed;
+    --accent3: #10b981;
+    --accent4: #f59e0b;
+    --accent5: #ef4444;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --glow: rgba(0,229,255,0.15);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  .grid-bg {
+    position: fixed; inset:0;
+    background-image:
+      linear-gradient(rgba(0,229,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+  header {
+    padding: 40px 60px 20px;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  .logo { font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 600; color: var(--accent); letter-spacing: 4px; text-transform: uppercase; margin-bottom: 8px; }
+  h1 { font-family: 'Syne', sans-serif; font-size: 32px; font-weight: 800; line-height: 1.1; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 6px; }
+
+  .container { padding: 40px 60px; max-width: 1400px; margin: 0 auto; }
+
+  /* ---- LAYER DIAGRAM ---- */
+  .arch-diagram {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 60px;
+  }
+  .layer {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px 24px;
+    position: relative;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    background: var(--surface);
+  }
+  .layer:hover { border-color: var(--accent); background: rgba(0,229,255,0.04); transform: translateX(4px); }
+  .layer.active { border-color: var(--accent); background: rgba(0,229,255,0.06); box-shadow: 0 0 30px rgba(0,229,255,0.1); }
+  .layer-header { display: flex; align-items: center; gap: 16px; }
+  .layer-num { font-size: 10px; color: var(--accent); letter-spacing: 3px; opacity: 0.7; width: 60px; }
+  .layer-title { font-family: 'Syne', sans-serif; font-size: 16px; font-weight: 700; flex: 1; }
+  .layer-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    border: 1px solid;
+  }
+  .chip.blue  { color: #00e5ff; border-color: rgba(0,229,255,0.3); background: rgba(0,229,255,0.05); }
+  .chip.purple{ color: #a78bfa; border-color: rgba(124,58,237,0.3); background: rgba(124,58,237,0.05); }
+  .chip.green { color: #34d399; border-color: rgba(16,185,129,0.3); background: rgba(16,185,129,0.05); }
+  .chip.amber { color: #fbbf24; border-color: rgba(245,158,11,0.3); background: rgba(245,158,11,0.05); }
+  .chip.red   { color: #f87171; border-color: rgba(239,68,68,0.3); background: rgba(239,68,68,0.05); }
+
+  .layer-detail {
+    display: none;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: #94a3b8;
+    line-height: 1.8;
+  }
+  .layer.active .layer-detail { display: block; }
+  .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-top: 12px; }
+  .detail-card {
+    background: rgba(255,255,255,0.02);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px;
+  }
+  .detail-card h4 { font-size: 11px; color: var(--accent); margin-bottom: 6px; letter-spacing: 1px; }
+  .detail-card p { font-size: 11px; color: var(--muted); line-height: 1.6; }
+
+  .connector {
+    display: flex; align-items: center; justify-content: center;
+    height: 24px; color: var(--muted); font-size: 16px;
+  }
+
+  /* ---- DATA FLOW ---- */
+  .section-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 11px; font-weight: 600;
+    color: var(--accent); letter-spacing: 4px;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+    margin-top: 48px;
+  }
+  .flow-row { display: flex; gap: 0; align-items: stretch; margin-bottom: 24px; }
+  .flow-node {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    position: relative;
+  }
+  .flow-arrow {
+    display: flex; align-items: center; padding: 0 8px;
+    color: var(--muted); font-size: 18px;
+  }
+  .flow-node h4 { font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .flow-node p { font-size: 11px; color: var(--muted); line-height: 1.6; }
+  .flow-node .tag { font-size: 9px; color: var(--accent); letter-spacing: 2px; margin-bottom: 4px; display: block; }
+
+  /* ---- STORAGE MODEL ---- */
+  .storage-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .store-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+    background: var(--surface);
+    transition: border-color 0.2s;
+  }
+  .store-card:hover { border-color: var(--accent2); }
+  .store-icon { font-size: 24px; margin-bottom: 12px; }
+  .store-card h3 { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+  .store-card .store-type { font-size: 10px; color: var(--accent2); letter-spacing: 2px; margin-bottom: 10px; }
+  .store-card p { font-size: 11px; color: var(--muted); line-height: 1.6; }
+  .store-examples { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .store-examples span { font-size: 10px; color: var(--muted); background: rgba(255,255,255,0.03); border: 1px solid var(--border); padding: 2px 8px; border-radius: 3px; }
+
+  /* ---- QUERY SYSTEM ---- */
+  .query-demo {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 24px;
+    margin-top: 16px;
+  }
+  .query-prompt {
+    display: flex; align-items: center; gap: 12px;
+    background: rgba(0,229,255,0.04);
+    border: 1px solid rgba(0,229,255,0.2);
+    border-radius: 6px;
+    padding: 12px 16px;
+    margin-bottom: 20px;
+  }
+  .q-icon { color: var(--accent); font-size: 14px; }
+  .q-text { font-size: 13px; color: var(--text); flex: 1; }
+  .results-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .result-item {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .result-item:hover { border-color: var(--accent3); transform: translateY(-2px); }
+  .result-item .source { font-size: 9px; letter-spacing: 2px; color: var(--accent3); margin-bottom: 6px; }
+  .result-item .snippet { font-size: 11px; color: var(--muted); line-height: 1.5; }
+  .result-item .score { font-size: 10px; color: var(--accent); margin-top: 8px; }
+
+  .timeline-bar {
+    height: 3px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2), var(--accent3));
+    border-radius: 2px;
+    margin: 40px 0;
+  }
+
+  footer { padding: 30px 60px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="grid-bg"></div>
+
+<header>
+  <div class="logo">DevVine</div>
+  <h1>Contextual Memory <span>Architecture</span></h1>
+  <div class="sub">// click each layer to explore · unified engineering signal intelligence</div>
+</header>
+
+<div class="container">
+
+  <!-- ARCHITECTURE LAYERS -->
+  <div class="section-title">// 01 — System Architecture</div>
+  <div class="sub" style="margin-bottom:20px; font-size:11px;">Click each layer to expand details</div>
+
+  <div class="arch-diagram">
+
+    <div class="layer" onclick="toggle(this)">
+      <div class="layer-header">
+        <div class="layer-num">LAYER 01</div>
+        <div class="layer-title">Signal Sources (Data Producers)</div>
+        <div class="layer-chips">
+          <span class="chip blue">Git / GitHub</span>
+          <span class="chip green">Slack</span>
+          <span class="chip amber">CI/CD</span>
+          <span class="chip red">PagerDuty</span>
+          <span class="chip purple">Datadog</span>
+        </div>
+      </div>
+      <div class="layer-detail">
+        <p>Every engineering action generates a signal. These are the raw event producers that DevVine listens to.</p>
+        <div class="detail-grid">
+          <div class="detail-card"><h4>Git Events</h4><p>Commits, PRs, merges, branch creates, force pushes — with author, diff, message, and timestamp.</p></div>
+          <div class="detail-card"><h4>Slack Messages</h4><p>Channel messages, thread replies, reactions, mentions — especially in #incidents and #deployments.</p></div>
+          <div class="detail-card"><h4>CI/CD Events</h4><p>Build start/pass/fail, test coverage deltas, deployment triggers from Jenkins, GitHub Actions, CircleCI.</p></div>
+          <div class="detail-card"><h4>Monitoring & Alerts</h4><p>Metric anomalies, threshold breaches, uptime failures from Datadog, Prometheus, Grafana.</p></div>
+          <div class="detail-card"><h4>Incident Logs</h4><p>PagerDuty incidents, Jira tickets, runbooks, post-mortems — structured and unstructured text.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="connector">↓</div>
+
+    <div class="layer" onclick="toggle(this)">
+      <div class="layer-header">
+        <div class="layer-num">LAYER 02</div>
+        <div class="layer-title">Ingestion Pipeline (Collect + Normalize)</div>
+        <div class="layer-chips">
+          <span class="chip blue">Webhooks / Polling</span>
+          <span class="chip purple">Kafka / Queue</span>
+          <span class="chip green">Normalizer</span>
+          <span class="chip amber">Enrichment</span>
+        </div>
+      </div>
+      <div class="layer-detail">
+        <p>Raw signals are collected, normalized into a unified schema, enriched with metadata, and queued for processing.</p>
+        <div class="detail-grid">
+          <div class="detail-card"><h4>Connectors</h4><p>Webhook receivers + polling adapters per source. Each connector translates native events into a canonical format.</p></div>
+          <div class="detail-card"><h4>Event Queue (Kafka)</h4><p>All events flow into a durable Kafka topic. This decouples ingestion from processing and handles backpressure.</p></div>
+          <div class="detail-card"><h4>Normalizer Service</h4><p>Converts heterogeneous events into a unified <code>Signal</code> schema: {id, type, source, timestamp, actor, payload, tags}.</p></div>
+          <div class="detail-card"><h4>Enrichment</h4><p>Adds context: who owns the repo, what team is on-call, which service is affected, links related entities.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="connector">↓</div>
+
+    <div class="layer" onclick="toggle(this)">
+      <div class="layer-header">
+        <div class="layer-num">LAYER 03</div>
+        <div class="layer-title">Processing Engine (Understand + Link)</div>
+        <div class="layer-chips">
+          <span class="chip blue">LLM Embeddings</span>
+          <span class="chip purple">Entity Extractor</span>
+          <span class="chip amber">Graph Linker</span>
+          <span class="chip green">Temporal Batcher</span>
+        </div>
+      </div>
+      <div class="layer-detail">
+        <p>The brain of the system. Converts signals into semantic meaning, extracts entities, and creates relationships.</p>
+        <div class="detail-grid">
+          <div class="detail-card"><h4>Embedding Service</h4><p>Each signal's text content (commit messages, Slack messages, alert descriptions) is converted into a dense vector using an LLM embedding model (e.g. text-embedding-3-large).</p></div>
+          <div class="detail-card"><h4>Entity Extraction</h4><p>NLP extracts structured entities: services, engineers, error codes, PR numbers, feature names, environment names.</p></div>
+          <div class="detail-card"><h4>Graph Linker</h4><p>Identifies relationships: "this commit was deployed → this build failed → this alert fired → this incident opened." Builds edges in the graph DB.</p></div>
+          <div class="detail-card"><h4>Temporal Windowing</h4><p>Groups signals within time windows to identify "episodes" — e.g., a 2-hour incident cluster across all sources.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="connector">↓</div>
+
+    <div class="layer" onclick="toggle(this)">
+      <div class="layer-header">
+        <div class="layer-num">LAYER 04</div>
+        <div class="layer-title">Storage Layer (Remember)</div>
+        <div class="layer-chips">
+          <span class="chip blue">PostgreSQL</span>
+          <span class="chip purple">pgvector / Pinecone</span>
+          <span class="chip green">Neo4j Graph</span>
+          <span class="chip amber">S3 Object Store</span>
+        </div>
+      </div>
+      <div class="layer-detail">
+        <p>Polyglot persistence — different stores optimized for different access patterns.</p>
+        <div class="detail-grid">
+          <div class="detail-card"><h4>Relational (Postgres)</h4><p>Structured signal records, team/service/user metadata. Normalized, fast for filtering.</p></div>
+          <div class="detail-card"><h4>Vector Store (pgvector)</h4><p>Semantic embeddings for similarity search. "Find events similar to this incident description."</p></div>
+          <div class="detail-card"><h4>Graph DB (Neo4j)</h4><p>Relationships between entities. "Show me the causal chain from this commit to the outage."</p></div>
+          <div class="detail-card"><h4>Object Store (S3)</h4><p>Full raw payloads, diffs, log archives. Cheap, durable, accessed on-demand.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="connector">↓</div>
+
+    <div class="layer" onclick="toggle(this)">
+      <div class="layer-header">
+        <div class="layer-num">LAYER 05</div>
+        <div class="layer-title">Query System (Recall + Answer)</div>
+        <div class="layer-chips">
+          <span class="chip blue">RAG Pipeline</span>
+          <span class="chip green">GraphQL API</span>
+          <span class="chip purple">NL Interface</span>
+          <span class="chip amber">Timeline API</span>
+        </div>
+      </div>
+      <div class="layer-detail">
+        <p>Engineers query the memory using natural language, timelines, or programmatic APIs.</p>
+        <div class="detail-grid">
+          <div class="detail-card"><h4>Natural Language</h4><p>"What changed the day before the payment service went down?" → embed query → vector search → graph traversal → LLM synthesis.</p></div>
+          <div class="detail-card"><h4>Timeline API</h4><p>GET /timeline?service=payments&from=2024-01-01 returns a unified event stream across all sources for that service.</p></div>
+          <div class="detail-card"><h4>Graph Traversal</h4><p>Cypher queries on Neo4j: find all signals connected to incident INC-421 within 6 hours, regardless of source.</p></div>
+          <div class="detail-card"><h4>Similarity Search</h4><p>"Show me incidents similar to this one" → vector similarity across historical embeddings → ranked results with context.</p></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="timeline-bar"></div>
+
+  <!-- STORAGE MODEL SECTION -->
+  <div class="section-title">// 02 — Storage Model</div>
+  <div class="storage-grid">
+    <div class="store-card">
+      <div class="store-icon">🗄️</div>
+      <h3>PostgreSQL</h3>
+      <div class="store-type">RELATIONAL · STRUCTURED</div>
+      <p>Core signal records with metadata. Supports complex filters by time, actor, source, service, team.</p>
+      <div class="store-examples">
+        <span>signals table</span><span>teams</span><span>services</span><span>actors</span>
+      </div>
+    </div>
+    <div class="store-card">
+      <div class="store-icon">🔮</div>
+      <h3>pgvector / Pinecone</h3>
+      <div class="store-type">VECTOR · SEMANTIC</div>
+      <p>1536-dim embeddings of signal text. ANN index (HNSW) for sub-millisecond nearest-neighbor search.</p>
+      <div class="store-examples">
+        <span>embeddings</span><span>HNSW index</span><span>cosine sim</span>
+      </div>
+    </div>
+    <div class="store-card">
+      <div class="store-icon">🕸️</div>
+      <h3>Neo4j</h3>
+      <div class="store-type">GRAPH · RELATIONAL</div>
+      <p>Nodes = signals, engineers, services, teams. Edges = CAUSED, TRIGGERED, MENTIONED, DEPLOYED_TO.</p>
+      <div class="store-examples">
+        <span>Cypher queries</span><span>causal chains</span><span>graph paths</span>
+      </div>
+    </div>
+    <div class="store-card">
+      <div class="store-icon">🪣</div>
+      <h3>S3 / Object Store</h3>
+      <div class="store-type">OBJECT · COLD</div>
+      <p>Raw payloads, full diffs, log archives. Immutable, cheap. Referenced by ID from Postgres.</p>
+      <div class="store-examples">
+        <span>raw JSON</span><span>git diffs</span><span>log files</span>
+      </div>
+    </div>
+    <div class="store-card">
+      <div class="store-icon">⚡</div>
+      <h3>Redis</h3>
+      <div class="store-type">CACHE · HOT</div>
+      <p>Query result cache, session state, real-time streaming buffers for active incidents.</p>
+      <div class="store-examples">
+        <span>query cache</span><span>pub/sub</span><span>rate limits</span>
+      </div>
+    </div>
+    <div class="store-card">
+      <div class="store-icon">📊</div>
+      <h3>ClickHouse</h3>
+      <div class="store-type">OLAP · ANALYTICS</div>
+      <p>Time-series aggregations, team velocity trends, MTTR dashboards. Column-store for fast analytics.</p>
+      <div class="store-examples">
+        <span>MTTR trends</span><span>deploy freq</span><span>alert volume</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="timeline-bar"></div>
+
+  <!-- QUERY SYSTEM DEMO -->
+  <div class="section-title">// 03 — Query System (How Engineers Ask Questions)</div>
+  <div class="query-demo">
+    <div class="query-prompt">
+      <span class="q-icon">⟩</span>
+      <span class="q-text">What caused the payments service outage on Jan 14th?</span>
+    </div>
+    <div style="font-size: 11px; color: var(--muted); margin-bottom: 16px;">
+      Step 1: Embed query → Step 2: Vector search for similar signals → Step 3: Graph traversal for causal chain → Step 4: LLM synthesis
+    </div>
+    <div class="results-grid">
+      <div class="result-item">
+        <div class="source">GIT · 2hrs before outage</div>
+        <div class="snippet">Commit a3f2bc1 by @alice removed retry logic in payment-processor/client.go</div>
+        <div class="score">relevance: 0.94</div>
+      </div>
+      <div class="result-item">
+        <div class="source">CI/CD · 1.5hrs before</div>
+        <div class="snippet">Deploy pipeline succeeded for payments-service v2.4.1 → production</div>
+        <div class="score">relevance: 0.91</div>
+      </div>
+      <div class="result-item">
+        <div class="source">MONITORING · 45min before</div>
+        <div class="snippet">P99 latency spiked 340ms → 4200ms on payments-api. No alert triggered (threshold too high)</div>
+        <div class="score">relevance: 0.89</div>
+      </div>
+      <div class="result-item">
+        <div class="source">SLACK · 30min before</div>
+        <div class="snippet">@bob: "anyone else seeing weird latency in staging?" #platform-eng</div>
+        <div class="score">relevance: 0.86</div>
+      </div>
+      <div class="result-item">
+        <div class="source">INCIDENT · 14:32 UTC</div>
+        <div class="snippet">INC-421 opened: payments service 503s, on-call paged, rollback initiated</div>
+        <div class="score">relevance: 0.99</div>
+      </div>
+      <div class="result-item">
+        <div class="source">GIT · resolution</div>
+        <div class="snippet">Revert "Remove retry logic" by @alice — INC-421 resolved after rollback</div>
+        <div class="score">relevance: 0.97</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<footer>
+  DevVine Contextual Memory System · Architecture Design · Click layers above to explore each component
+</footer>
+
+<script>
+  function toggle(el) {
+    const wasActive = el.classList.contains('active');
+    document.querySelectorAll('.layer').forEach(l => l.classList.remove('active'));
+    if (!wasActive) el.classList.add('active');
+  }
+</script>
+</body>
+</html>
